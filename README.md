@@ -52,4 +52,4 @@ $env:LEADERBOARD_NODE_ID = 'node-1'
 - 2 号阅读[集成指南](docs/integration-guide.md)，从 `app/database.py` 的 `merge_best_score` 和 `outbox` 接入复制。
 - 4 号使用 [API 契约](docs/api-contract.md) 对接前端，参考[集成指南](docs/integration-guide.md)中的容器启动和持久化约定。
 
-GitHub 邮箱"`，然后重试提交。推送时按 Git Credential Manager 的提示登录 GitHub。`.venv/` 和默认的 `data/` 已被忽略。
+
