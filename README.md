@@ -50,6 +50,7 @@ $env:LEADERBOARD_NODE_ID = 'node-1'
 
 - 四位同学可从 [交接手册](HANDOFF.md) 找到阅读顺序和各自的接入说明。
 - 2 号阅读[集成指南](docs/integration-guide.md)，从 `app/database.py` 的 `merge_best_score` 和 `outbox` 接入复制。
+- 3 号的[故障实验手册](docs/fault-lab/README.md)提供复现命令、结果对照和运行日志。
 - 4 号使用 [API 契约](docs/api-contract.md) 对接前端，参考[集成指南](docs/integration-guide.md)中的容器启动和持久化约定。
 
 
