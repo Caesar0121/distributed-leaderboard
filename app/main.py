@@ -1,7 +1,8 @@
 import logging
 import os
 import sqlite3
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, closing, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -13,7 +14,7 @@ from pydantic import TypeAdapter
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.exceptions import HTTPException
 
-from . import database
+from . import database,replication
 from .models import (
     ErrorDetail,
     ErrorResponse,
@@ -25,6 +26,8 @@ from .models import (
     ScoreResult,
     ScoreSubmission,
     ValidationIssue,
+    ReplicationAck,
+    ReplicationBatch,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,7 +58,31 @@ def create_app(db_path: str | Path | None = None, node_id: str | None = None) ->
         configured_node = node_id if node_id is not None else os.getenv("LEADERBOARD_NODE_ID", "node-1")
         api.state.node_id = TypeAdapter(Identifier).validate_python(configured_node)
         database.initialize_database(api.state.db_path)
-        yield
+
+        # === 2 号新增：按环境变量挂载复制循环 ===
+        api.state.replication_task = None
+        peer_id = os.getenv("LEADERBOARD_PEER_ID")
+        peer_url = os.getenv("LEADERBOARD_PEER_URL")
+        if peer_id and peer_url:
+            peer_identifier = TypeAdapter(Identifier).validate_python(peer_id)
+            if peer_identifier == api.state.node_id:
+                logger.warning("LEADERBOARD_PEER_ID equals local node ID; replication disabled")
+            else:
+                interval = float(os.getenv("LEADERBOARD_REPLICATION_INTERVAL", "1.0"))
+                api.state.replication_task = asyncio.create_task(
+                    replication.replication_loop(
+                        api.state.db_path, peer_identifier, peer_url, interval
+                    )
+                )
+
+        try:
+            yield
+        finally:
+            task = getattr(api.state, "replication_task", None)
+            if task is not None:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
     api = FastAPI(
         title="Game Leaderboard API",
@@ -139,7 +166,18 @@ def create_app(db_path: str | Path | None = None, node_id: str | None = None) ->
         database.check_database(request.app.state.db_path)
         return Health()
 
-    return api
+    @api.post(
+        "/replication/events",
+        response_model=ReplicationAck,
+        responses={
+            422: validation_error,
+            503: {"model": ErrorResponse, "description": "Database unavailable"},
+        },
+    )
+    def receive_replication(batch: ReplicationBatch, request: Request) -> ReplicationAck:
+        accepted = database.receive_events(request.app.state.db_path, batch.events)
+        return ReplicationAck(accepted=accepted)
 
+    return api
 
 app = create_app()
