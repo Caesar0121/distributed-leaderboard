@@ -1,0 +1,49 @@
+name: distributed-leaderboard
+
+# 两个节点各自独立 SQLite + 独立持久化卷；前端同源反代，浏览器不直连节点端口。
+services:
+  node-a:
+    build: .
+    container_name: lb-node-a
+    environment:
+      LEADERBOARD_DB_PATH: /var/lib/leaderboard/leaderboard.sqlite3
+      LEADERBOARD_NODE_ID: node-a
+      LEADERBOARD_PEER_ID: node-b
+      LEADERBOARD_PEER_URL: http://node-b:8000
+      LEADERBOARD_REPLICATION_INTERVAL: "1.0"
+    volumes:
+      - a-data:/var/lib/leaderboard
+    ports:
+      - "${NODE_A_PORT:-8001}:8000"
+    restart: unless-stopped
+
+  node-b:
+    build: .
+    container_name: lb-node-b
+    environment:
+      LEADERBOARD_DB_PATH: /var/lib/leaderboard/leaderboard.sqlite3
+      LEADERBOARD_NODE_ID: node-b
+      LEADERBOARD_PEER_ID: node-a
+      LEADERBOARD_PEER_URL: http://node-a:8000
+      LEADERBOARD_REPLICATION_INTERVAL: "1.0"
+    volumes:
+      - b-data:/var/lib/leaderboard
+    ports:
+      - "${NODE_B_PORT:-8002}:8000"
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    container_name: lb-web
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      node-a:
+        condition: service_healthy
+      node-b:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  a-data:
+  b-data:

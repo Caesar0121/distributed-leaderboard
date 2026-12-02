@@ -46,6 +46,50 @@ $env:LEADERBOARD_NODE_ID = 'node-1'
 
 测试使用 pytest 分配的临时文件数据库，可在本地服务运行期间执行。
 
+## 双节点 Docker 部署（4 号）
+
+需要 Docker Desktop（或 Linux 上的 docker + docker compose 插件）。
+
+```bash
+docker compose up -d --build
+```
+
+构建完成后打开 **http://localhost:8080**：页面左边是节点 A，右边是节点 B，两栏分别读取两个节点自己的 SQLite。
+向节点 A 提交一条成绩，约 1 秒后节点 B 的出现同一条——这就是 2 号复制模块在起作用。
+
+| 服务 | 容器 | 宿主机端口 | 数据卷 |
+| --- | --- | --- | --- |
+| node-a | `lb-node-a` | 8001 | `a-data` → `/var/lib/leaderboard` |
+| node-b | `lb-node-b` | 8002 | `b-data` → `/var/lib/leaderboard` |
+| web | `lb-web` | 8080 | 无（纯静态 + 反代） |
+
+```bash
+docker compose ps          # 三个服务应为 healthy / running
+docker compose logs -f web # 看前端容器日志
+docker compose down        # 停止（保留数据卷）
+docker compose down -v     # 停止并删除数据，回到空榜单
+```
+
+端口被占用时，新建 `.env` 覆盖 `WEB_PORT` / `NODE_A_PORT` / `NODE_B_PORT` 后重新 `up`。
+
+### 没有 Docker 时
+
+```bash
+python scripts/dev_local.py
+```
+
+脚本会起同样的两个节点（8001/8002）和一个 8080 的本地代理，路由规则与 `web/nginx.conf` 一致，
+适合在装不上 Docker 的机器上联调与录屏。
+
+### 前端与部署自检
+
+```bash
+python scripts/verify_acceptance.py            # 页面、提交、排行、读库对照、复制、幂等、排名
+python scripts/verify_acceptance.py --persist  # 重启后再跑，检查数据是否还在
+```
+
+详细说明与实测记录见 [docs/frontend-deploy.md](docs/frontend-deploy.md)。
+
 ## 交接
 
 - 四位同学可从 [交接手册](HANDOFF.md) 找到阅读顺序和各自的接入说明。
