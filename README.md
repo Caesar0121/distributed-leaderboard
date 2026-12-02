@@ -90,6 +90,13 @@ python scripts/verify_acceptance.py --persist  # 重启后再跑，检查数据�
 
 详细说明与实测记录见 [docs/frontend-deploy.md](docs/frontend-deploy.md)。
 
+### 演示视频
+
+[▶ 播放演示视频（58 秒，带字幕）](docs/videos/deploy-demo.mp4) ｜ 字幕文件：[deploy-demo.srt](docs/videos/deploy-demo.srt)
+
+内容：页面总览 → 提交成绩后节点 B 0.4 秒同步 → 同一 `request_id` 重试不重复计分 →
+真的 `docker stop` 节点 B（A 照常可写、B 显示离线）→ 恢复后自动追平。
+
 ## 交接
 
 - 四位同学可从 [交接手册](HANDOFF.md) 找到阅读顺序和各自的接入说明。
