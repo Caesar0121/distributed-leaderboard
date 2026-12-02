@@ -90,12 +90,15 @@ python scripts/verify_acceptance.py --persist  # 重启后再跑，检查数据�
 
 详细说明与实测记录见 [docs/frontend-deploy.md](docs/frontend-deploy.md)。
 
-### 演示视频
+### 演示视频（按课程要求：预测 → 注入 → 对照 → 解释）
 
-[▶ 播放演示视频（58 秒，带字幕）](docs/videos/deploy-demo.mp4) ｜ 字幕文件：[deploy-demo.srt](docs/videos/deploy-demo.srt)
+[▶ 播放实验演示（1 分 37 秒，带字幕）](docs/videos/experiment-demo.mp4) ｜ 字幕：[experiment-demo.srt](docs/videos/experiment-demo.srt)
 
-内容：页面总览 → 提交成绩后节点 B 0.4 秒同步 → 同一 `request_id` 重试不重复计分 →
-真的 `docker stop` 节点 B（A 照常可写、B 显示离线）→ 恢复后自动追平。
+- **预测**：停掉节点 B 后 A 仍可写；期间两节点不一致；B 恢复后自动追平。
+- **注入**：真的 `docker stop lb-node-b`，并向 A 提交新成绩 `lisi / 990`。
+- **对照**：A 写入成功（`improved=true`），B 端该玩家缺失；`docker start` 后 B 自动补齐。
+- **解释**：违反的是「分区期间两节点强一致」；「最终一致」仍成立——事件在 outbox 排队，恢复后重放。
+  第二个实验证明重复 `request_id` 被幂等表去重，重复提交不改变状态。
 
 ## 交接
 
