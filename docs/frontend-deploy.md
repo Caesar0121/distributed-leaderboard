@@ -230,7 +230,31 @@ docker compose restart 后数据仍在     PASS     4 条 → 4 条
 | `docker stop lb-node-b` | A 仍 5 条且正常，B 徽章变红「离线」、表格空 |
 | `docker start lb-node-b` | B 恢复 5 条 |
 
-截图见交付包 `deliverable-4/截图/`（01–07）。
+截图见本目录 `screenshots/`（01–07）。
+
+**页面总览**（两栏都是绿色「正常」）：
+
+![页面总览](screenshots/01-overview.png)
+
+**提交 `zhangsan / 950`**：结果条显示「节点 B 已同步 · 耗时约 0.4 s」，两栏同时出现该玩家：
+
+![提交后节点 B 同步](screenshots/03-submit.png)
+
+**重试上一次请求**：榜单不新增行，分数不变（幂等）：
+
+![重试幂等](screenshots/04-retry.png)
+
+**`docker compose restart` 后刷新**：数据仍在：
+
+![重启后数据仍在](screenshots/05-after-restart.png)
+
+**`docker stop lb-node-b`**：A 仍 5 条且正常，B 徽章变红「离线」、表格空：
+
+![停掉节点 B](screenshots/06-node-b-down.png)
+
+**`docker start lb-node-b`**：B 恢复 5 条：
+
+![恢复后](screenshots/07-recovered.png)
 
 ### 6.8 仍未验证的部分
 
