@@ -5,7 +5,9 @@ import subprocess
 import sys
 from contextlib import closing
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Lock, Thread
 from time import monotonic, sleep
 
 import httpx2
@@ -30,8 +32,11 @@ def start_node(tmp_path, evidence):
     nodes = []
     with httpx2.Client(trust_env=False, timeout=10) as http:
 
-        def start(name):
-            node = Node(name, tmp_path / f"{name}.sqlite3", evidence, http)
+        def start(name, *, application="app.main:app", clock_marker=None, **settings):
+            node = Node(
+                name, tmp_path / f"{name}.sqlite3", evidence, http,
+                application=application, clock_marker=clock_marker, settings=settings,
+            )
             nodes.append(node)
             node.start()
             return node
@@ -46,10 +51,11 @@ def start_node(tmp_path, evidence):
 class Evidence:
     def __init__(self, directory):
         self.directory = directory
+        self.lock = Lock()
 
     def record(self, step, **details):
         entry = {"utc": datetime.now(timezone.utc).isoformat(), "step": step, **details}
-        with (self.directory / "events.jsonl").open("a", encoding="utf-8") as stream:
+        with self.lock, (self.directory / "events.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     def check(self, step, expected, actual):
@@ -59,11 +65,14 @@ class Evidence:
 
 
 class Node:
-    def __init__(self, name, db_path, evidence, http):
+    def __init__(self, name, db_path, evidence, http, *, application, clock_marker, settings):
         self.name = name
         self.db_path = db_path
         self.evidence = evidence
         self.http = http
+        self.application = application
+        self.clock_marker = clock_marker
+        self.settings = settings
         self.process = None
         self.address = None
         self.starts = 0
@@ -72,14 +81,22 @@ class Node:
         self.starts += 1
         log_path = self.evidence.directory / f"{self.name}-{self.starts}.log"
         env = {
-            **os.environ,
+            **{key: value for key, value in os.environ.items() if not key.startswith("LEADERBOARD_")},
             "LEADERBOARD_DB_PATH": str(self.db_path),
             "LEADERBOARD_NODE_ID": self.name,
+            **self.settings,
         }
+        launch = [sys.executable, "-m", "uvicorn"]
+        if self.clock_marker is not None:
+            launch = [
+                sys.executable, "-c",
+                "import runpy; runpy.run_path('tests/fault_lab/clock_node.py', run_name='__main__')",
+                str(self.clock_marker),
+            ]
         with log_path.open("wb") as log:
             self.process = subprocess.Popen(
                 [
-                    sys.executable, "-m", "uvicorn", "app.main:app",
+                    *launch, self.application,
                     "--host", "127.0.0.1", "--port", "0", "--no-use-colors",
                 ],
                 cwd=ROOT,
@@ -144,6 +161,10 @@ class Node:
         self.evidence.record("outbox_read", node=self.name, after=after, events=events)
         return events
 
+    def query(self, sql, parameters=()):
+        with closing(connect_database(self.db_path)) as connection:
+            return [dict(row) for row in connection.execute(sql, parameters)]
+
     def replay(self, event):
         with closing(connect_database(self.db_path)) as connection, connection:
             connection.execute("BEGIN IMMEDIATE")
@@ -152,3 +173,94 @@ class Node:
             "manual_sqlite_replay", node=self.name, event=event, best_score=score, improved=improved,
         )
         return [score, improved]
+
+
+class Relay:
+    """Forward local HTTP traffic and inject faults on one controlled link."""
+
+    def __init__(self, label, evidence):
+        self.label = label
+        self.evidence = evidence
+        self.target = ""
+        self.block = lambda path, payload: False
+        self.delay = lambda path, payload: 0
+        self.repetitions = 1
+        self.drop_response = False
+        self.received = []
+        self.forwarded = []
+
+        relay = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                relay.exchange(self)
+
+            def do_POST(self):
+                relay.exchange(self)
+
+            def log_message(self, _format, *_args):
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.address = f"http://127.0.0.1:{self.server.server_port}"
+        self.thread = Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def exchange(self, incoming):
+        body = incoming.rfile.read(int(incoming.headers.get("Content-Length", "0")))
+        payload = json.loads(body) if body else {}
+        event_ids = [event["event_id"] for event in payload.get("events", [])]
+        path = incoming.path
+        entry = {"path": path, "event_ids": event_ids}
+        self.received.append(entry)
+        if not self.target or self.block(path, payload):
+            self.evidence.record("link_blocked", link=self.label, **entry)
+            return
+
+        delay = self.delay(path, payload)
+        if delay:
+            started = monotonic()
+            self.evidence.record("link_delay_started", link=self.label, seconds=delay, **entry)
+            sleep(delay)
+            self.evidence.record("link_delay_released", link=self.label, elapsed=monotonic() - started, **entry)
+
+        headers = {"Content-Type": incoming.headers.get("Content-Type", "application/json")}
+        try:
+            with httpx2.Client(timeout=4, trust_env=False) as client:
+                for attempt in range(1, self.repetitions + 1):
+                    response = client.request(incoming.command, self.target + path, content=body, headers=headers)
+                    forwarded = {**entry, "delivery": attempt, "status": response.status_code}
+                    self.forwarded.append(forwarded)
+                    self.evidence.record("link_forwarded", link=self.label, **forwarded)
+        except httpx2.RequestError:
+            self.evidence.record("link_target_unavailable", link=self.label, **entry)
+            incoming.send_error(502)
+            return
+
+        if self.drop_response:
+            self.evidence.record("response_dropped", link=self.label, status=response.status_code, **entry)
+            return
+        incoming.send_response(response.status_code)
+        incoming.send_header("Content-Type", response.headers["content-type"])
+        incoming.send_header("Content-Length", str(len(response.content)))
+        incoming.end_headers()
+        incoming.wfile.write(response.content)
+
+
+@pytest.fixture
+def fault_proxy(evidence):
+    relays = []
+
+    def start(label):
+        relay = Relay(label, evidence)
+        relays.append(relay)
+        return relay
+
+    yield start
+    for relay in reversed(relays):
+        relay.close()

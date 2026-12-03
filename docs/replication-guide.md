@@ -1,5 +1,7 @@
 # 双节点复制交接文档 · 给 3 号
 
+课件的端到端实验与后续功能见[课件故障验收手册](fault-lab/course-topics.md)。
+
 > 承接 1 号单节点后端，本文档汇总 2 号交付的复制链路、新增表/端点/环境变量、故障实验矩阵、已知边界，以及本地双节点联调命令。
 > 阅读顺序建议：本文档第 1～2 节了解交付范围 → 第 5 节按顺序动手 → 第 3～4 节做实验与写报告 → 第 6 节查阅启动命令。
 
@@ -66,7 +68,7 @@
 | F2 | 断网恢复 | 重启 B | 下一轮 `drain_outbox` 返回 3；B 的 `received_events` 新增 3；游标推进到最新 |
 | F3 | 重复投递 | 手工 `POST /replication/events` 同一批两次 | B 的 `received_events` 行数不变；`player_scores` 不变 |
 | F4 | 高低分乱序 | 先推高分，再推低分，最后重放高分 | B 的 `best_score` 始终等于高分（`merge_best_score` 的 `WHERE excluded > existing` + `event_id` 去重共同保证） |
-| F5 | 接收端崩溃 | 用 SIGKILL 在 B 的 `receive_events` 中途杀进程 | B 无半提交（单事务 + WAL 默认回滚）；A 下一轮重发整批成功 |
+| F5 | 接收端崩溃 | 用 SIGKILL 在 B 的 `receive_events` 中途杀进程 | B 无半提交（SQLite 单事务原子性）；A 下一轮重发整批成功 |
 | F6 | 发送端崩溃 | SIGKILL A 的 uvicorn | 重启后 `replication_progress` 保留，未确认事件会被重发 |
 | F7 | 单批超过上限 | 一次提交 >1000 条（分批推送） | `push_once` 一次只发 100 条，`drain_outbox` 循环直到清空 |
 | F8 | 坏载荷 | 手工向 B 发 `score: -1` 或非整数 | 422；A 若真发出这种事件，游标不会推进（用于验证保守失败语义） |

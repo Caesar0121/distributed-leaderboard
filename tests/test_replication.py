@@ -49,9 +49,9 @@ def test_receive_is_idempotent(node_a: Path, node_b: Path) -> None:
 
 
 def test_receive_high_then_low_then_high_keeps_best(node_a: Path, node_b: Path) -> None:
-    _submit(node_a, "hi", "p1", 500)
     _submit(node_a, "lo", "p1", 300)
-    high, low = _batch(node_a)
+    _submit(node_a, "hi", "p1", 500)
+    low, high = _batch(node_a)
     assert high.score == 500 and low.score == 300
 
     database.receive_events(node_b, [high])
@@ -89,7 +89,7 @@ def test_push_failure_keeps_events_and_retries(node_a: Path, monkeypatch) -> Non
         calls["n"] += 1
         raise httpx.ConnectError("offline")
 
-    import httpx
+    import httpx2 as httpx
     monkeypatch.setattr(replication, "_send_batch", failing_send)
 
     result = replication.push_once(node_a, "node-b", "http://unreachable")
@@ -99,7 +99,6 @@ def test_push_failure_keeps_events_and_retries(node_a: Path, monkeypatch) -> Non
 
 
 def test_end_to_end_two_nodes(tmp_path: Path, monkeypatch) -> None:
-    import httpx
     from fastapi.testclient import TestClient
 
     db_a = tmp_path / "a.sqlite3"
