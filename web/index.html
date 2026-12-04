@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>游戏排行榜 · 双节点演示</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>游戏排行榜</h1>
+      <p class="sub">双节点 · 各自 SQLite · 异步复制</p>
+    </div>
+    <div class="tools">
+      <span class="stamp" id="stamp">未刷新</span>
+      <label class="switch">
+        <input type="checkbox" id="auto" checked />
+        <span>自动刷新（3s）</span>
+      </label>
+      <button class="btn" id="refresh">手动刷新</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 提交 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>提交成绩</h2>
+        <span class="hint">提交到 <b>节点 A</b>，由复制模块同步到节点 B</span>
+      </div>
+      <form class="form" id="form">
+        <label>玩家 ID
+          <input id="player" name="player" maxlength="64" placeholder="例如 zhangsan" required />
+        </label>
+        <label>分数
+          <input id="score" name="score" type="number" min="0" max="1000000000" step="1" placeholder="0 ~ 1000000000" required />
+        </label>
+        <button class="btn primary" id="submit" type="submit">提交成绩</button>
+        <button class="btn" id="retry" type="button" disabled>重试上一次请求</button>
+      </form>
+      <div class="result" id="result" hidden></div>
+    </section>
+
+    <!-- 两个节点 -->
+    <section class="grid" id="nodes">
+      <article class="card node" data-node="a">
+        <div class="card-head">
+          <h2>节点 A</h2>
+          <span class="badge" id="health-a">检查中…</span>
+        </div>
+        <div class="meta" id="meta-a">
+          <span>条目 <b id="count-a">-</b></span>
+          <span class="mono dim" id="url-a">/api/a</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th class="rank">排名</th><th>玩家 ID</th><th class="num">最高分</th></tr></thead>
+            <tbody id="board-a"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card node" data-node="b">
+        <div class="card-head">
+          <h2>节点 B</h2>
+          <span class="badge" id="health-b">检查中…</span>
+        </div>
+        <div class="meta" id="meta-b">
+          <span>条目 <b id="count-b">-</b></span>
+          <span class="mono dim" id="url-b">/api/b</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th class="rank">排名</th><th>玩家 ID</th><th class="num">最高分</th></tr></thead>
+            <tbody id="board-b"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="card note">
+      <h3>数据来源说明</h3>
+      <ul>
+        <li>两栏数字分别来自 <code>/api/a/leaderboard</code> 与 <code>/api/b/leaderboard</code>，即两个节点<b>各自的 SQLite 数据库</b>，页面不做任何合并或伪造。</li>
+        <li>提交走 <code>POST /api/a/scores</code>：先写节点 A，再由 2 号复制模块按 outbox 异步推送到节点 B，所以两栏出现同一玩家会有约 1 秒的先后差。</li>
+        <li>"名次"直接使用后端返回的 <code>rank</code> 字段，前端不重新计算排名。</li>
+      </ul>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
