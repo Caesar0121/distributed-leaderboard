@@ -69,6 +69,40 @@ def initialize_database(db_path: Path) -> None:
                 received_at TEXT NOT NULL
             ) STRICT;
 
+            CREATE TABLE IF NOT EXISTS cas_values (
+                key TEXT PRIMARY KEY NOT NULL,
+                value TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK (version > 0)
+            ) STRICT;
+
+            CREATE TABLE IF NOT EXISTS leaderboard_changes (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                player_id TEXT NOT NULL,
+                best_score INTEGER NOT NULL
+            ) STRICT;
+
+            CREATE TRIGGER IF NOT EXISTS record_new_player
+            AFTER INSERT ON player_scores
+            BEGIN
+                INSERT INTO leaderboard_changes (player_id, best_score)
+                VALUES (NEW.player_id, NEW.best_score);
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS record_improved_score
+            AFTER UPDATE OF best_score ON player_scores
+            WHEN NEW.best_score > OLD.best_score
+            BEGIN
+                INSERT INTO leaderboard_changes (player_id, best_score)
+                VALUES (NEW.player_id, NEW.best_score);
+            END;
+
+            CREATE TABLE IF NOT EXISTS migration_progress (
+                source TEXT PRIMARY KEY NOT NULL,
+                phase TEXT NOT NULL CHECK (phase IN ('scan', 'tail')),
+                after_player TEXT,
+                sequence INTEGER NOT NULL CHECK (sequence >= 0)
+            ) STRICT;
+
             COMMIT;
             """
         )

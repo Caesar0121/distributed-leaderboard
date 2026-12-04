@@ -3,7 +3,7 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 
 from . import database
 from .models import OutboxEvent, ReplicationAck, ReplicationBatch
@@ -23,11 +23,8 @@ class PushResult:
 
 def _send_batch(peer_url: str, batch: list[OutboxEvent]) -> ReplicationAck:
     payload = ReplicationBatch(events=batch)
-    response = httpx.post(
-        f"{peer_url.rstrip('/')}/replication/events",
-        json=payload.model_dump(),
-        timeout=REQUEST_TIMEOUT,
-    )
+    with httpx.Client(timeout=REQUEST_TIMEOUT, trust_env=False) as client:
+        response = client.post(f"{peer_url.rstrip('/')}/replication/events", json=payload.model_dump())
     response.raise_for_status()
     return ReplicationAck.model_validate(response.json())
 
