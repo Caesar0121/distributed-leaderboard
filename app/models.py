@@ -50,3 +50,26 @@ class ErrorDetail(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorDetail
+
+class OutboxEvent(BaseModel):
+    """复制链路传输单元；字段与 outbox 行一一对应。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: Identifier
+    request_id: Identifier
+    player_id: Identifier
+    score: Score
+    source_node_id: Identifier
+
+
+class ReplicationBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events: list[OutboxEvent] = Field(min_length=1, max_length=1000)
+
+
+class ReplicationAck(BaseModel):
+    """接收端确认。accepted 必须等于批次长度才算整批提交成功。"""
+
+    accepted: int = Field(ge=0)

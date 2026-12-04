@@ -206,7 +206,11 @@ def test_swagger_docs_serve_assets_locally(client):
     assert "url: '/openapi.json'" in docs.text
     schema = client.get("/openapi.json")
     assert schema.status_code == 200
-    assert set(schema.json()["paths"]) == {"/scores", "/leaderboard", "/scores/{player_id}", "/health"}
+    assert {
+        "/scores", "/leaderboard", "/scores/{player_id}", "/health", "/replication/events",
+        "/kv/{key}", "/kv/{key}/cas", "/migration/head", "/migration/players",
+        "/migration/changes", "/migration/status",
+    } == set(schema.json()["paths"])
     for filename in ("swagger-ui-bundle.js", "swagger-ui.css"):
         path = f"/docs/assets/{filename}"
         assert f'"{path}"' in docs.text
